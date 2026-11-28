@@ -42,6 +42,7 @@ BUILD_DIR="$REPO_ROOT/build"
 DIST_DIR="$REPO_ROOT/dist"
 APPDIR="$BUILD_DIR/AppDir"
 OUT_NAME="Conky-Studio-x86_64.AppImage"
+APP_ID="io.github.bobbycomet.conkystudio"   # AppStream component ID; AppRun below hardcodes it too
 I18N_DIR="$REPO_ROOT/conkystudio/i18n"
 
 if [[ ! -f "$REPO_ROOT/conkystudio/__main__.py" ]]; then
@@ -160,9 +161,15 @@ done < <(find "$BUNDLE" -type f \( -name '*.so' -o -name '*.so.*' -o -perm -u+x 
 echo "   OK -- nothing in the bundle needs glibc > $MAX_GLIBC"
 
 echo "==> Assembling AppDir"
-mkdir -p "$APPDIR/usr/bin"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/metainfo"
 cp -r "$BUNDLE" "$APPDIR/usr/bin/conky-studio"
-cp "$SCRIPT_DIR/conky-studio.desktop" "$APPDIR/conky-studio.desktop"
+# AppStream metadata (software centers, AppImage catalogs). appimagetool only
+# picks up usr/share/metainfo/<desktop-file-name>.appdata.xml, and
+# `appstreamcli validate-tree` wants the .desktop under usr/share/applications
+# with the same name as the component ID, so both use the ID here.
+cp "$SCRIPT_DIR/conky-studio.desktop" "$APPDIR/usr/share/applications/$APP_ID.desktop"
+ln -s "usr/share/applications/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
+cp "$SCRIPT_DIR/$APP_ID.metainfo.xml" "$APPDIR/usr/share/metainfo/$APP_ID.appdata.xml"
 cp "$SCRIPT_DIR/icon_256.png" "$APPDIR/conky-studio.png"
 cp "$SCRIPT_DIR/icon_256.png" "$APPDIR/.DirIcon"
 for s in 16 32 48 64 128 256; do
@@ -291,7 +298,7 @@ if [[ -n "${APPIMAGE:-}" ]]; then
         if [[ -f "$INSTALL_DEST" ]]; then
             sed -e "s|^Exec=.*|Exec=\"$INSTALL_DEST\" %U|" \
                 -e "s|^Icon=.*|Icon=$ICON_DEST|" \
-                "$HERE/conky-studio.desktop" > "$DESKTOP_DEST.tmp"
+                "$HERE/io.github.bobbycomet.conkystudio.desktop" > "$DESKTOP_DEST.tmp"
             if ! cmp -s "$DESKTOP_DEST.tmp" "$DESKTOP_DEST" \
                || ! cmp -s "$HERE/conky-studio.png" "$ICON_DEST"; then
                 cp -f "$HERE/conky-studio.png" "$ICON_DEST"
