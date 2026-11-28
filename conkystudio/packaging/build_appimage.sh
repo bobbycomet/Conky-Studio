@@ -285,17 +285,23 @@ if [[ -n "${APPIMAGE:-}" ]]; then
             cp -f "$APPIMAGE" "$INSTALL_DEST" && chmod +x "$INSTALL_DEST"
         fi
 
-        if [[ -f "$INSTALL_DEST" ]] \
-           && ! grep -q "^Exec=\"$INSTALL_DEST\"" "$DESKTOP_DEST" 2>/dev/null; then
-            cp -f "$HERE/conky-studio.png" "$ICON_DEST"
+        # Rewrite the menu entry and icon whenever they differ from what this
+        # build ships, not only when Exec= points elsewhere: otherwise a new
+        # release's entry (e.g. new translations) never replaces the old one.
+        if [[ -f "$INSTALL_DEST" ]]; then
             sed -e "s|^Exec=.*|Exec=\"$INSTALL_DEST\" %U|" \
                 -e "s|^Icon=.*|Icon=$ICON_DEST|" \
-                "$HERE/conky-studio.desktop" > "$DESKTOP_DEST.tmp" \
-                && mv -f "$DESKTOP_DEST.tmp" "$DESKTOP_DEST"
-            command -v update-desktop-database >/dev/null 2>&1 \
-                && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
-            command -v gtk-update-icon-cache >/dev/null 2>&1 \
-                && gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1
+                "$HERE/conky-studio.desktop" > "$DESKTOP_DEST.tmp"
+            if ! cmp -s "$DESKTOP_DEST.tmp" "$DESKTOP_DEST" \
+               || ! cmp -s "$HERE/conky-studio.png" "$ICON_DEST"; then
+                cp -f "$HERE/conky-studio.png" "$ICON_DEST"
+                mv -f "$DESKTOP_DEST.tmp" "$DESKTOP_DEST"
+                command -v update-desktop-database >/dev/null 2>&1 \
+                    && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
+                command -v gtk-update-icon-cache >/dev/null 2>&1 \
+                    && gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1
+            fi
+            rm -f "$DESKTOP_DEST.tmp"
         fi
     } 2>/dev/null || true
 fi
