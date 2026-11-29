@@ -380,6 +380,9 @@ def duplicate_theme(theme_path: str, new_name: str, install_root: str = DEFAULT_
 
 
 def export_theme_zip(theme_path: str, output_zip_path: str) -> bool:
+    # Let a preview.png that is still being drawn land in the archive.
+    from conkystudio.preview import snapshot
+    snapshot.wait_for(theme_path)
     base = os.path.splitext(output_zip_path)[0]
     archive = shutil.make_archive(base, "zip", root_dir=os.path.dirname(theme_path), base_dir=os.path.basename(theme_path))
     return os.path.isfile(archive)

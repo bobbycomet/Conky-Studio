@@ -11,9 +11,30 @@ Xvfb is optional. Without it (or without conky) take_snapshot() just
 returns False. The X11 client part is a few requests over the server's
 Unix socket, so no extra Python or system library is needed.
 
-The picture may end up in a shared theme, so it never shows the user's
-own details: Conky runs on a copy of the theme where the host name, user
-name, Wi-Fi name, public IP and weather are fixed sample values.
+Drawing the picture runs the theme: its conf, Lua and scripts. So it is
+opt-in (the app only renders one when the user asked for it) and, where
+bubblewrap (bwrap) is installed, Conky runs in a sandbox:
+
+  * no network, and new user/PID/IPC/UTS namespaces (host name "my-pc")
+  * the system (/usr, /etc, /opt, /sys) is read-only; /home, /root,
+    /run, /media, /mnt and the real /tmp are not there at all
+  * HOME is an empty folder; only the user's font folders are mounted
+    into it, read-only
+  * /etc/passwd, /etc/group and /etc/hostname are sample files
+  * the only writable place is our temp folder, deleted afterwards
+  * the only X server it can reach is our private Xvfb
+
+Conky runs on a copy of the theme. Symlinks that point outside the theme
+folder are not copied, and the host name, user name, Wi-Fi name, public
+IP and weather are fixed sample values, because the picture may end up
+in a shared theme. Without bwrap, take_snapshot(sandbox=True) does
+nothing; sandbox=False is only for a theme the user said they trust.
+
+A run is bounded: Xvfb gets XVFB_LIMIT seconds to come up and Conky
+WAIT_LIMIT seconds to draw, then every process group we started gets
+SIGTERM, then SIGKILL, and the temp folder is removed. Jobs started with
+start_job() are tracked per theme folder; wait_for() blocks until the
+theme's preview.png is final (export uses it before zipping).
 
 Conky picks a 32-bit ARGB window only when a compositor is running; we
 own the _NET_WM_CM_S0 selection ourselves, so Conky draws with real
@@ -39,14 +60,120 @@ BACKDROP = (0x1E, 0x21, 0x27)
 PADDING = 16
 MAX_SIDE = 640
 WAIT_LIMIT = 6.0  # seconds from start until we grab whatever is there
+XVFB_LIMIT = 5.0  # seconds for Xvfb to report its display number
+# Upper bound for one take_snapshot() run, the default for wait_for().
+JOB_LIMIT = 30.0
 SOFTWARE_TAG = "Conky Studio"
+SAMPLE_HOST = "my-pc"
+SAMPLE_USER = "user"
 
 _lock = threading.Lock()
 _live_groups: set[int] = set()
+_jobs: dict[str, threading.Thread] = {}
+_jobs_lock = threading.Lock()
+_listeners: list = []
+_sandbox_ok: bool | None = None
 
 
 def available() -> bool:
     return bool(shutil.which("Xvfb") and shutil.which("conky"))
+
+
+_RO_DIRS = ("/usr", "/etc", "/opt", "/sys", "/nix")
+_MERGED = ("/bin", "/sbin", "/lib", "/lib32", "/lib64")
+
+
+def _system_binds() -> list[str]:
+    args: list[str] = []
+    for d in _RO_DIRS:
+        if os.path.isdir(d) and not os.path.islink(d):
+            args += ["--ro-bind", d, d]
+    for d in _MERGED:
+        if os.path.islink(d):
+            args += ["--symlink", os.readlink(d), d]
+        elif os.path.isdir(d):
+            args += ["--ro-bind", d, d]
+    return args + ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+
+
+def sandbox_available() -> bool:
+    """bwrap is installed and allowed to create namespaces here (some
+    distributions block unprivileged user namespaces)."""
+    global _sandbox_ok
+    if _sandbox_ok is None:
+        bwrap, true = shutil.which("bwrap"), shutil.which("true")
+        ok = False
+        if bwrap and true:
+            try:
+                ok = subprocess.run(
+                    [bwrap, "--unshare-all", "--die-with-parent", *_system_binds(), true],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=5,
+                ).returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                ok = False
+        _sandbox_ok = ok
+    return _sandbox_ok
+
+
+def _sandbox_argv(tmp: str, home: str, socket_path: str, conky: str) -> list[str]:
+    """bwrap arguments for one Conky run; see the module docstring."""
+    uid, gid = os.getuid(), os.getgid()
+    etc = os.path.join(tmp, "etc")
+    os.makedirs(etc, exist_ok=True)
+    for name, text in (
+        ("passwd", f"root:x:0:0::/root:/bin/sh\n{SAMPLE_USER}:x:{uid}:{gid}::{home}:/bin/sh\n"),
+        ("group", f"root:x:0:\n{SAMPLE_USER}:x:{gid}:\n"),
+        ("hostname", SAMPLE_HOST + "\n"),
+    ):
+        with open(os.path.join(etc, name), "w", encoding="utf-8") as fh:
+            fh.write(text)
+    args = [shutil.which("bwrap") or "bwrap", "--unshare-all", "--hostname", SAMPLE_HOST, "--die-with-parent",
+            *_system_binds()]
+    for name in ("passwd", "group", "hostname"):
+        if os.path.exists(f"/etc/{name}"):
+            args += ["--ro-bind", os.path.join(etc, name), f"/etc/{name}"]
+    args += ["--bind", tmp, tmp, "--ro-bind", socket_path, socket_path]
+    real_home = os.path.expanduser("~")
+    for rel in (".fonts", os.path.join(".local", "share", "fonts")):
+        src = os.path.join(real_home, rel)
+        if os.path.isdir(src):
+            args += ["--ro-bind", src, os.path.join(home, rel)]
+    if not any(conky.startswith(d + "/") for d in _RO_DIRS + _MERGED):
+        args += ["--ro-bind", conky, conky]  # e.g. a conky in ~/.local/bin
+    return args
+
+
+def add_listener(fn) -> None:
+    """fn(theme_dir, ok) is called from the worker thread after each
+    start_job() run. Qt code should pass a signal's emit."""
+    _listeners.append(fn)
+
+
+def remove_listener(fn) -> None:
+    try:
+        _listeners.remove(fn)
+    except ValueError:
+        pass
+
+
+def _job_key(theme_dir: str) -> str:
+    return os.path.realpath(theme_dir)
+
+
+def is_running(theme_dir: str) -> bool:
+    t = _jobs.get(_job_key(theme_dir))
+    return bool(t and t.is_alive())
+
+
+def wait_for(theme_dir: str, timeout: float = JOB_LIMIT) -> bool:
+    """Block until a preview job for theme_dir is done. True when nothing
+    is pending any more (preview.png is final or was not made)."""
+    t = _jobs.get(_job_key(theme_dir))
+    if t is None:
+        return True
+    t.join(timeout)
+    return not t.is_alive()
 
 
 def settle_time(update_interval: float) -> float:
@@ -67,7 +194,7 @@ function conky_parse(s)
 end
 """
 
-SAMPLE_ENV = {"USER": "user", "LOGNAME": "user", "HOSTNAME": "my-pc"}
+SAMPLE_ENV = {"USER": SAMPLE_USER, "LOGNAME": SAMPLE_USER, "HOSTNAME": SAMPLE_HOST}
 
 SAMPLE_SCRIPTS = {
     "public_ip": {"ip": "203.0.113.7"},
@@ -92,10 +219,42 @@ def _sample_script(family: str, values: dict) -> str:
     )
 
 
+_SKIP = {".runtime-cache", "preview.png"}
+
+
+def _copy_theme(theme_dir: str, dest: str) -> None:
+    """Copy regular files and folders. A symlink is kept only when it
+    points inside the theme (re-made relative to the copy); anything
+    reaching outside, and fifos/sockets/devices, are left out."""
+    root = os.path.realpath(theme_dir)
+    for cur, dirs, files in os.walk(root):
+        rel_dir = os.path.relpath(cur, root)
+        out_dir = os.path.normpath(os.path.join(dest, rel_dir))
+        os.makedirs(out_dir, exist_ok=True)
+        for name in list(dirs) + files:
+            if name in _SKIP or name.endswith(".tmp.png"):
+                if name in dirs:
+                    dirs.remove(name)
+                continue
+            src = os.path.join(cur, name)
+            out = os.path.join(out_dir, name)
+            if os.path.islink(src):
+                if name in dirs:
+                    dirs.remove(name)  # os.walk does not follow it; neither do we
+                target = os.path.realpath(src)
+                if os.path.commonpath([root, target]) != root or not os.path.exists(target):
+                    continue
+                os.symlink(os.path.relpath(os.path.join(dest, os.path.relpath(target, root)),
+                                           out_dir), out)
+            elif name in dirs:
+                continue  # created when os.walk gets there
+            elif os.path.isfile(src):
+                shutil.copy2(src, out)
+
+
 def _sample_copy(theme_dir: str, dest: str) -> None:
     """Copy the theme (without its runtime cache) and swap in sample data."""
-    shutil.copytree(theme_dir, dest, symlinks=True,
-                    ignore=shutil.ignore_patterns(".runtime-cache", "preview.png", "*.tmp.png"))
+    _copy_theme(theme_dir, dest)
     cache = os.path.join(dest, ".runtime-cache")
     os.makedirs(cache, exist_ok=True)
     for family, values in SAMPLE_SCRIPTS.items():
@@ -303,7 +462,7 @@ def _start_xvfb(tmp: str, width: int, height: int, cookie: bytes):
         os.close(wfd)
     _live_groups.add(proc.pid)
     num = b""
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + XVFB_LIMIT
     try:
         while not num.endswith(b"\n") and time.monotonic() < deadline:
             ready, _, _ = select.select([rfd], [], [], 0.2)
@@ -363,11 +522,17 @@ def _compose(shots: list, out_path: str) -> bool:
 
 
 def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
-                  screen: tuple[int, int] = (1920, 1080), update_interval: float = 1.0) -> bool:
+                  screen: tuple[int, int] = (1920, 1080), update_interval: float = 1.0,
+                  sandbox: bool = True) -> bool:
     """Render the theme's confs on a hidden X server and save out_path.
-    Blocking (about a second); False when it could not be done."""
+    Blocking (a few seconds, at most about JOB_LIMIT); False when it could
+    not be done. sandbox=True (the default) needs bwrap and does nothing
+    without it; sandbox=False runs the theme with the user's own rights."""
     if not available() or not conf_names:
         return False
+    if sandbox and not sandbox_available():
+        return False
+    conky = shutil.which("conky")
     theme_dir = os.path.abspath(theme_dir)
     with _lock:
         tmp = tempfile.mkdtemp(prefix="conky-studio-shot-")
@@ -383,11 +548,20 @@ def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
             conn = _XConn(num, cookie)
             conn.own_compositor_selection()
 
-            env = dict(os.environ)
-            for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "LD_LIBRARY_PATH", "LD_PRELOAD"):
-                env.pop(key, None)
+            home = os.path.join(tmp, "home")
+            os.makedirs(home)
+            # A fresh environment: nothing of the session (D-Bus, Wayland,
+            # tokens in variables) is handed to the theme.
+            env = {k: v for k, v in os.environ.items()
+                   if k in ("PATH", "LANG", "LANGUAGE", "TZ") or k.startswith("LC_")}
             env.update(DISPLAY=f":{num}", XAUTHORITY=auth, XDG_SESSION_TYPE="x11",
-                       XDG_RUNTIME_DIR=tmp, **SAMPLE_ENV)
+                       XDG_RUNTIME_DIR=tmp, TMPDIR=tmp, HOME=home, **SAMPLE_ENV)
+            prefix: list[str] = []
+            if sandbox:
+                x_socket = f"/tmp/.X11-unix/X{num}"
+                if not os.path.exists(x_socket):
+                    return False  # abstract socket only: unreachable without the network
+                prefix = _sandbox_argv(tmp, home, x_socket, conky)
             copy_dir = os.path.join(tmp, "theme")
             _sample_copy(theme_dir, copy_dir)
             sample_lua = os.path.join(tmp, "sample.lua")
@@ -399,8 +573,11 @@ def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
                 with open(overlay, "w", encoding="utf-8") as fh:
                     fh.write(overlay_conf(os.path.join(copy_dir, name), sample_lua))
                 with open(os.path.join(tmp, f"conky_{i}.log"), "wb") as log:
+                    cmd = [conky, "-c", overlay]
+                    if prefix:
+                        cmd = prefix + ["--chdir", copy_dir, "--"] + cmd
                     proc = subprocess.Popen(
-                        ["conky", "-c", overlay], cwd=copy_dir, env=env,
+                        cmd, cwd=copy_dir, env=env,
                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                         start_new_session=True,
                     )
@@ -439,11 +616,32 @@ def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-def take_snapshot_async(*args, **kwargs) -> threading.Thread | None:
-    """take_snapshot() in a background thread, so a build never waits on it."""
-    if not available():
+def start_job(theme_dir: str, conf_names: list[str], out_path: str,
+              **kwargs) -> threading.Thread | None:
+    """take_snapshot() in a background thread, so a build never waits on
+    it. None when nothing was started (no Xvfb/conky, no sandbox while
+    sandbox=True, or a job for this theme is still running). When the
+    thread ends, out_path is final and every listener is told."""
+    if not available() or (kwargs.get("sandbox", True) and not sandbox_available()):
         return None
-    t = threading.Thread(target=take_snapshot, args=args, kwargs=kwargs,
-                         name="conky-studio-snapshot", daemon=True)
-    t.start()
+    key = _job_key(theme_dir)
+
+    def run():
+        ok = False
+        try:
+            ok = take_snapshot(theme_dir, conf_names, out_path, **kwargs)
+        finally:
+            for fn in list(_listeners):
+                try:
+                    fn(theme_dir, ok)
+                except Exception:
+                    pass
+
+    with _jobs_lock:
+        old = _jobs.get(key)
+        if old is not None and old.is_alive():
+            return None
+        t = threading.Thread(target=run, name="conky-studio-snapshot", daemon=True)
+        _jobs[key] = t
+        t.start()
     return t
