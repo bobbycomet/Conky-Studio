@@ -67,8 +67,8 @@ class _DropArea(QFrame):
 
 
 class ManagerTab(QWidget):
-    # (theme folder, ok) from the preview worker thread; queued to the GUI.
-    preview_done = pyqtSignal(str, bool)
+    # Path of the theme's bundled .cstudio project, or "" when it has none.
+    edit_requested = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -169,6 +169,9 @@ class ManagerTab(QWidget):
         detail_layout.addWidget(self.autostart_note)
 
         btn_row2 = QHBoxLayout()
+        edit_btn = QPushButton(self.tr("Edit in Studio"))
+        edit_btn.setToolTip(self.tr("Open the project this theme was built from, if it was included."))
+        edit_btn.clicked.connect(self._edit_selected)
         open_folder_btn = QPushButton(self.tr("Open Folder"))
         open_folder_btn.clicked.connect(self._open_folder_selected)
         duplicate_btn = QPushButton(self.tr("Duplicate"))
@@ -184,7 +187,7 @@ class ManagerTab(QWidget):
         uninstall_btn = QPushButton(self.tr("Uninstall"))
         uninstall_btn.setObjectName("danger")
         uninstall_btn.clicked.connect(self._uninstall_selected)
-        for b in (open_folder_btn, duplicate_btn, export_btn, self.render_preview_btn, uninstall_btn):
+        for b in (edit_btn, open_folder_btn, duplicate_btn, export_btn, uninstall_btn):
             btn_row2.addWidget(b)
         detail_layout.addLayout(btn_row2)
 
@@ -585,6 +588,15 @@ class ManagerTab(QWidget):
 
     def _on_log_line(self, theme_path: str, line: str):
         pass  # surfaced via a future "logs" panel; kept quiet for now to avoid noisy popups
+
+    def _edit_selected(self):
+        t = self._selected_theme()
+        if not t:
+            return
+        path = ""
+        if t.meta.project and not os.path.isabs(t.meta.project):
+            path = os.path.join(t.path, t.meta.project)
+        self.edit_requested.emit(path if os.path.isfile(path) else "")
 
     def _open_folder_selected(self):
         t = self._selected_theme()
