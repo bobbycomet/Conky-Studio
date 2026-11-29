@@ -11,4 +11,4 @@ Terminal=false
 Categories=Utility;Graphics;
 Keywords=conky;hud;widget;theme;lua;cairo;
 Keywords[ru]=conky;hud;widget;theme;lua;cairo;виджет;тема;оформление;датчик;рабочий стол;
-MimeType=x-scheme-handler/ocs;x-scheme-handler/ocss;
+MimeType=application/x-conkystudio-project;x-scheme-handler/ocs;x-scheme-handler/ocss;

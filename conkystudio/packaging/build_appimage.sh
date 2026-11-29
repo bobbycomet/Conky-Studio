@@ -170,6 +170,8 @@ cp -r "$BUNDLE" "$APPDIR/usr/bin/conky-studio"
 cp "$SCRIPT_DIR/conky-studio.desktop" "$APPDIR/usr/share/applications/$APP_ID.desktop"
 ln -s "usr/share/applications/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
 cp "$SCRIPT_DIR/$APP_ID.metainfo.xml" "$APPDIR/usr/share/metainfo/$APP_ID.appdata.xml"
+mkdir -p "$APPDIR/usr/share/mime/packages"
+cp "$SCRIPT_DIR/$APP_ID.mime.xml" "$APPDIR/usr/share/mime/packages/$APP_ID.xml"
 cp "$SCRIPT_DIR/icon_256.png" "$APPDIR/conky-studio.png"
 cp "$SCRIPT_DIR/icon_256.png" "$APPDIR/.DirIcon"
 for s in 16 32 48 64 128 256; do
@@ -307,6 +309,15 @@ if [[ -n "${APPIMAGE:-}" ]]; then
                     && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
                 command -v gtk-update-icon-cache >/dev/null 2>&1 \
                     && gtk-update-icon-cache -f -t "$DATA_HOME/icons/hicolor" >/dev/null 2>&1
+            fi
+            # Register the .cstudio file type so file managers open it with Studio.
+            MIME_SRC="$HERE/usr/share/mime/packages/io.github.bobbycomet.conkystudio.xml"
+            MIME_DEST="$DATA_HOME/mime/packages/io.github.bobbycomet.conkystudio.xml"
+            if [[ -f "$MIME_SRC" ]] && ! cmp -s "$MIME_SRC" "$MIME_DEST"; then
+                mkdir -p "$DATA_HOME/mime/packages"
+                cp -f "$MIME_SRC" "$MIME_DEST"
+                command -v update-mime-database >/dev/null 2>&1 \
+                    && update-mime-database "$DATA_HOME/mime" >/dev/null 2>&1
             fi
             rm -f "$DESKTOP_DEST.tmp"
         fi

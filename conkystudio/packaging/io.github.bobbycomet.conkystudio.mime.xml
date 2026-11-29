@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-conkystudio-project">
+    <comment>Conky Studio project</comment>
+    <comment xml:lang="ru">Проект Conky Studio</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.cstudio"/>
+  </mime-type>
+</mime-info>
