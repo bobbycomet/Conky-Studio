@@ -1028,6 +1028,16 @@ Save often while learning. Build when you want Manager to Start the HUD. Re-buil
         <translation>Собрать и установить в Менеджер</translation>
     </message>
     <message>
+        <location filename="../ui/main_window.py" line="1063" />
+        <source>Include the editable project</source>
+        <translation>Добавлять редактируемый проект</translation>
+    </message>
+    <message>
+        <location filename="../ui/main_window.py" line="1065" />
+        <source>Also save the project as project.cstudio in the theme folder, so the theme can be opened in Studio again.</source>
+        <translation>Сохранять проект ещё и как project.cstudio в папке темы, чтобы тему можно было снова открыть в Студии.</translation>
+    </message>
+    <message>
         <location filename="../ui/main_window.py" line="1060" />
         <source>Import Custom Files…</source>
         <translation>Импорт своих файлов…</translation>
@@ -1643,6 +1653,16 @@ Save now?</source>
         <location filename="../ui/manager_tab.py" line="152" />
         <source>after</source>
         <translation>через</translation>
+    </message>
+    <message>
+        <location filename="../ui/manager_tab.py" line="167" />
+        <source>Edit in Studio</source>
+        <translation>Править в Студии</translation>
+    </message>
+    <message>
+        <location filename="../ui/manager_tab.py" line="168" />
+        <source>Open the project this theme was built from, if it was included.</source>
+        <translation>Открыть проект, из которого собрана тема, если он был добавлен при сборке.</translation>
     </message>
     <message>
         <location filename="../ui/manager_tab.py" line="164" />

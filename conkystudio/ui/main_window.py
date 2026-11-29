@@ -921,6 +921,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.store_tab, self.tr("Store"))
 
         self.studio_tab.project_changed.connect(self._on_project_edited)
+        self.manager_tab.edit_requested.connect(self._edit_theme)
         # ocs:// links clicked in the browser while Studio is already open.
         self._ocs_server = OcsLocalServer(self.install_ocs_url)
         self._ocs_server.start()
@@ -1058,6 +1059,18 @@ class MainWindow(QMainWindow):
         install_action = QAction(self.tr("Build && Install to Manager"), self)
         install_action.triggered.connect(self._build_and_install)
         file_menu.addAction(install_action)
+
+        self._include_project_action = QAction(self.tr("Include the editable project"), self)
+        self._include_project_action.setToolTip(
+            self.tr("Also save the project as project.cstudio in the theme folder, "
+            "so the theme can be opened in Studio again.")
+        )
+        self._include_project_action.setCheckable(True)
+        self._include_project_action.setChecked(app_settings.get_bool("build/include_project"))
+        self._include_project_action.toggled.connect(
+            lambda on: app_settings.set_bool("build/include_project", on)
+        )
+        file_menu.addAction(self._include_project_action)
 
         file_menu.addSeparator()
 
@@ -1357,6 +1370,13 @@ class MainWindow(QMainWindow):
         kind = self.tr("package") if path.lower().endswith((".cstudio", ".zip")) else self.tr("legacy JSON")
         self.statusBar().showMessage(self.tr("Opened {0} ({1})").format(os.path.basename(path), kind))
 
+    def _edit_theme(self, project_path: str):
+        """Manager's Edit in Studio: open the theme's bundled project, if it has one."""
+        if project_path:
+            self.open_project_path(project_path)
+        else:
+            self.tabs.setCurrentWidget(self.studio_tab)
+
     def install_ocs_url(self, url: str):
         """Install a theme from an ocs:// link (OpenDesktop / Pling "Install" button)."""
         self.raise_()
@@ -1510,6 +1530,7 @@ class MainWindow(QMainWindow):
         target = os.path.join(out_dir, project.name)
         result = builder.build_project(
             project, target, source_search_dirs=project.search_dirs() or None,
+            include_project=self._include_project_action.isChecked(),
         )
         msg = self.tr("Built to {0}").format(result.output_dir)
         if result.warnings:
@@ -1521,6 +1542,7 @@ class MainWindow(QMainWindow):
         target = os.path.join(DEFAULT_INSTALL_ROOT, project.name)
         result = builder.build_project(
             project, target, source_search_dirs=project.search_dirs() or None,
+            include_project=self._include_project_action.isChecked(),
         )
         msg = self.tr("Installed to {0}\n\nSwitch to the Manager tab to launch it.").format(result.output_dir)
         if result.warnings:

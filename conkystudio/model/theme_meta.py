@@ -18,6 +18,7 @@ Directory convention a theme.json describes:
     |-- preview.png        (optional, shown as a thumbnail in the Manager)
     |-- README.md           (optional, shown in an "Info" panel)
     |-- LICENSE              (optional)
+    |-- project.cstudio    (optional, the editable Studio project)
     |-- conky.conf
     |-- render.lua
     |-- images/
@@ -48,6 +49,9 @@ Fields (all optional when hand-written; readers fall back to defaults):
                   conf is the theme's main config. Older files may carry
                   "windows" without "primary"; treat the first entry as
                   primary then.
+    project       relative path of the editable .cstudio project shipped
+                  with the theme ("project.cstudio"); set only when the
+                  build was asked to include it.
 """
 from __future__ import annotations
 
@@ -57,6 +61,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 THEME_META_FILENAME = "theme.json"
+THEME_PROJECT_FILENAME = "project.cstudio"
 # Bump when the meaning of a field changes or a new required one appears.
 THEME_FORMAT = 2
 
@@ -78,6 +83,8 @@ class ThemeMeta:
     monitor: str = "auto"
     # Multi-window bookkeeping written by the builder (see the module docstring).
     windows: list[dict] = field(default_factory=list)
+    # Editable project bundled next to theme.json, relative to the theme folder.
+    project: str = ""
     format: int = THEME_FORMAT
 
     def to_dict(self) -> dict:
@@ -93,6 +100,8 @@ class ThemeMeta:
             d.pop("monitor", None)
         if not d["windows"]:
             d.pop("windows")
+        if not d["project"]:
+            d.pop("project")
         # Version first, so it's the first thing anyone opening the file sees.
         return {"format": d.pop("format"), **d}
 
@@ -114,6 +123,7 @@ class ThemeMeta:
             sha256=d.get("sha256"),
             monitor=str(d.get("monitor") or "auto"),
             windows=[dict(w) for w in (d.get("windows") or []) if isinstance(w, dict)],
+            project=str(d.get("project") or ""),
             format=_int_or(d.get("format"), 1),
         )
 

@@ -9,13 +9,14 @@ that folder runs the HUD with no Conky-Studio process involved at all.
 """
 from __future__ import annotations
 
+import copy
 import os
 import re
 import shutil
 from dataclasses import dataclass, field
 
 from conkystudio.model.project import Project
-from conkystudio.model.theme_meta import ThemeMeta
+from conkystudio.model.theme_meta import ThemeMeta, THEME_PROJECT_FILENAME
 from conkystudio.nodes import registry
 from conkystudio.codegen import lua_gen, conky_conf_gen, shell_gen, start_sh_gen
 from conkystudio.hardware import deps, discovery
@@ -78,6 +79,7 @@ def build_project(
     source_search_dirs: list | None = None,
     *,
     for_preview: bool = False,
+    include_project: bool = False,
 ) -> BuildResult:
     """source_search_dirs: extra directories to look in when a PATH
     property (image/custom script) is a bare filename rather than an
@@ -88,6 +90,10 @@ def build_project(
     never emit xinerama_head. Desktop/dock types and mismatched xinerama
     indices are a common source of X BadWindow (error_code 3) / exit 6 when
     Conky is launched as a short-lived preview process next to the Studio.
+
+    include_project=True also saves the project itself as project.cstudio
+    in the theme folder and points theme.json at it, so the theme can be
+    opened in Studio again on any machine.
     """
     lua_gen.assert_full_coverage()
     warnings: list = []
@@ -412,6 +418,20 @@ def build_project(
     start_sh_path = os.path.join(output_dir, "start.sh")
     _write_executable(start_sh_path, start_sh)
 
+    # ---- project.cstudio (optional editable copy of the project)
+    bundled_project = os.path.join(output_dir, THEME_PROJECT_FILENAME)
+    project_ref = ""
+    if include_project:
+        # Save a copy: save_package() repoints the project at the file it writes.
+        try:
+            warnings.extend(copy.deepcopy(project).save_package(bundled_project))
+            project_ref = THEME_PROJECT_FILENAME
+        except (OSError, ValueError) as e:
+            warnings.append(f"Couldn't include the editable project: {e}")
+    elif os.path.isfile(bundled_project):
+        # Left over from an earlier build with the option on.
+        os.remove(bundled_project)
+
     # ---- theme.json (resolution = primary window; preserves single-monitor tooling)
     pw = primary
     meta = ThemeMeta(
@@ -431,6 +451,7 @@ def build_project(
             }
             for w in enabled_windows
         ],
+        project=project_ref,
     )
     meta_path = os.path.join(output_dir, "theme.json")
     meta.save(meta_path)
