@@ -92,8 +92,6 @@ def build_start_sh(
         )
     loops_text = "\n".join(loop_blocks) if loop_blocks else "# (no daemon-mode sources in this project)"
 
-    lock_name = "".join(ch if ch.isalnum() else "-" for ch in project.name.lower()).strip("-") or "conky-studio-hud"
-
     names = list(conf_basenames) if conf_basenames else ["conky.conf"]
     if not names:
         names = ["conky.conf"]
@@ -129,7 +127,12 @@ if [[ -z "$CONKY_STUDIO_REEXEC" ]]; then
 fi
 
 DIR="$(cd "$(dirname "${{BASH_SOURCE[0]}}")" && pwd)"
-LOCK_FILE="${{XDG_RUNTIME_DIR:-/tmp}}/{lock_name}.pid"
+# One lock per theme folder, so two themes with the same name (or a copy
+# of a theme) don't stop each other.
+LOCK_NAME="$(basename "$DIR")"
+LOCK_NAME="${{LOCK_NAME,,}}"
+LOCK_NAME="$(sed -E 's/^-+//; s/-+$//' <<< "${{LOCK_NAME//[^[:alnum:]]/-}}")"
+LOCK_FILE="${{XDG_RUNTIME_DIR:-/tmp}}/${{LOCK_NAME:-conky-studio-hud}}.pid"
 
 if [[ -f "$LOCK_FILE" ]]; then
     OLD_PID="$(cat "$LOCK_FILE" 2>/dev/null)"

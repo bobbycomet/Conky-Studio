@@ -30,8 +30,15 @@ from conkystudio.sysenv import system_env
 def _lock_name_candidates(theme_path: str) -> list[str]:
     folder = os.path.basename(os.path.abspath(theme_path))
     names = [folder]
+    # Older start.sh files lock on the theme name; newer ones on the folder
+    # only, and must not pick up another theme's lock with the same name.
+    try:
+        with open(os.path.join(theme_path, "start.sh"), "r", encoding="utf-8", errors="replace") as fh:
+            per_folder = 'LOCK_NAME="$(basename "$DIR")"' in fh.read()
+    except OSError:
+        per_folder = False
     meta_path = os.path.join(theme_path, THEME_META_FILENAME)
-    if os.path.isfile(meta_path):
+    if not per_folder and os.path.isfile(meta_path):
         try:
             meta = ThemeMeta.load(meta_path)
             if meta.name and meta.name not in names:
