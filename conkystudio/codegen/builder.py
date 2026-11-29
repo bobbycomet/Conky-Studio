@@ -412,15 +412,7 @@ def build_project(
             else []
         ),
         created_with="conky-studio",
-    )
-    # Optional bookkeeping for multi-window themes (ignored by older readers)
-    meta_path = os.path.join(output_dir, "theme.json")
-    meta.save(meta_path)
-    try:
-        import json as _json
-        with open(meta_path, "r", encoding="utf-8") as fh:
-            meta_dict = _json.load(fh)
-        meta_dict["windows"] = [
+        windows=[
             {
                 "id": w.id,
                 "name": w.name,
@@ -428,14 +420,13 @@ def build_project(
                 "resolution": f"{w.width}x{w.height}",
                 "conf": conky_conf_gen.safe_conf_basename(w, is_primary=(w.id == primary.id)),
                 "enabled": w.enabled,
+                "primary": w.id == primary.id,
             }
             for w in enabled_windows
-        ]
-        with open(meta_path, "w", encoding="utf-8") as fh:
-            _json.dump(meta_dict, fh, indent=2)
-            fh.write("\n")
-    except Exception:
-        pass
+        ],
+    )
+    meta_path = os.path.join(output_dir, "theme.json")
+    meta.save(meta_path)
 
     # ---- README
     _write_readme(output_dir, project, warnings)
