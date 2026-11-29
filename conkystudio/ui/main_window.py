@@ -32,6 +32,8 @@ from conkystudio import settings as app_settings
 from conkystudio.ui.deps_dialog import DependenciesDialog, DepsCheckWorker
 
 DEFAULT_INSTALL_ROOT = os.path.expanduser("~/.config/conky")
+# Opt-in: draw preview.png after each build (runs the theme, sandboxed).
+PREVIEW_SETTING = "build/render_preview"
 SUPPORT_DISCORD_URL = "https://discord.gg/kJZCZWg5nw"
 SUPPORT_YOUTUBE_URL = "https://www.youtube.com/@BobbyComet"
 NODE_VAULT_STORE_URL = "https://bobbycomet.github.io/Conky-Studio-Community-Plugins/#/"
@@ -1059,6 +1061,19 @@ class MainWindow(QMainWindow):
         install_action.triggered.connect(self._build_and_install)
         file_menu.addAction(install_action)
 
+        preview_action = QAction(self.tr("Render preview.png When Building"), self)
+        preview_action.setCheckable(True)
+        preview_action.setChecked(app_settings.get_bool(PREVIEW_SETTING))
+        preview_action.setToolTip(
+            self.tr("Draws the thumbnail by running the built theme (its Conky config, Lua "
+            "and scripts) on a hidden X server. It runs only inside a bubblewrap sandbox: "
+            "no network, an empty home folder, the system read-only. Without bwrap "
+            "nothing is run. Off by default.")
+        )
+        preview_action.toggled.connect(lambda on: app_settings.set_bool(PREVIEW_SETTING, on))
+        file_menu.addAction(preview_action)
+        file_menu.setToolTipsVisible(True)
+
         file_menu.addSeparator()
 
         import_action = QAction(self.tr("Import Custom Files\u2026"), self)
@@ -1510,6 +1525,7 @@ class MainWindow(QMainWindow):
         target = os.path.join(out_dir, project.name)
         result = builder.build_project(
             project, target, source_search_dirs=project.search_dirs() or None,
+            render_preview=app_settings.get_bool(PREVIEW_SETTING),
         )
         msg = self.tr("Built to {0}").format(result.output_dir)
         if result.warnings:
@@ -1521,6 +1537,7 @@ class MainWindow(QMainWindow):
         target = os.path.join(DEFAULT_INSTALL_ROOT, project.name)
         result = builder.build_project(
             project, target, source_search_dirs=project.search_dirs() or None,
+            render_preview=app_settings.get_bool(PREVIEW_SETTING),
         )
         msg = self.tr("Installed to {0}\n\nSwitch to the Manager tab to launch it.").format(result.output_dir)
         if result.warnings:
