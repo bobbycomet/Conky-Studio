@@ -269,6 +269,46 @@ def _kill_all_conky() -> None:
             pass
 
 
+def _inside(path: str, folder: str) -> bool:
+    try:
+        return os.path.commonpath([os.path.realpath(path), folder]) == folder
+    except ValueError:
+        return False
+
+
+def _kill_conky_in_folder(theme_path: str) -> None:
+    """SIGTERM every 'conky' whose cwd or -c/--config file is inside
+    theme_path. Catches third-party start.sh that write no lock file
+    without touching conky instances that belong to other themes."""
+    folder = os.path.realpath(theme_path)
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        try:
+            with open(f"/proc/{pid}/comm", "r", encoding="utf-8") as fh:
+                if fh.read().strip() != "conky":
+                    continue
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+            with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                args = fh.read().decode("utf-8", "replace").split("\0")
+        except OSError:
+            continue
+        paths = [cwd]
+        for i, arg in enumerate(args):
+            if arg in ("-c", "--config") and i + 1 < len(args):
+                paths.append(args[i + 1])
+            elif arg.startswith("--config="):
+                paths.append(arg.split("=", 1)[1])
+            elif arg.startswith("-c") and len(arg) > 2:
+                paths.append(arg[2:])
+        if any(_inside(os.path.join(cwd, p), folder) for p in paths if p):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+
+
 class ThemeProcessManager(QObject):
     log_line = pyqtSignal(str, str)
     state_changed = pyqtSignal(str, bool)
@@ -367,7 +407,7 @@ class ThemeProcessManager(QObject):
 
     def stop(self, theme_path: str):
         """Stop the theme. Kills the tracked process group (if any) and
-        every process named exactly 'conky'."""
+        any conky running from the theme folder."""
         pid = _pid_from_lock(theme_path) or self._pids.pop(theme_path, None)
         self._pids.pop(theme_path, None)
         self._started.discard(theme_path)
@@ -381,8 +421,7 @@ class ThemeProcessManager(QObject):
                 except (ProcessLookupError, PermissionError, OSError):
                     pass
 
-        # Safe: only exact process name "conky", never -f (would match conky-studio)
-        _kill_all_conky()
+        _kill_conky_in_folder(theme_path)
 
         # Clean up lock files
         runtime = os.environ.get("XDG_RUNTIME_DIR", "/tmp")

@@ -26,6 +26,7 @@ from conkystudio.manager import scanner, installer, autostart
 from conkystudio.manager.process import ThemeProcessManager
 from conkystudio.model.theme_meta import ThemeMeta, THEME_META_FILENAME
 from conkystudio.hardware import discovery
+from conkystudio.preview import snapshot
 
 THUMB_SIZE = QSize(96, 96)
 
@@ -71,6 +72,10 @@ class ManagerTab(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.preview_done.connect(self._on_preview_done)
+        emit = self.preview_done.emit
+        snapshot.add_listener(emit)
+        self.destroyed.connect(lambda *_: snapshot.remove_listener(emit))
         self.process_manager = ThemeProcessManager(self)
         self.process_manager.state_changed.connect(self._on_state_changed)
         self.process_manager.log_line.connect(self._on_log_line)
@@ -173,6 +178,12 @@ class ManagerTab(QWidget):
         duplicate_btn.clicked.connect(self._duplicate_selected)
         export_btn = QPushButton(self.tr("Export .zip"))
         export_btn.clicked.connect(self._export_selected)
+        self.render_preview_btn = QPushButton(self.tr("Render Preview"))
+        self.render_preview_btn.setToolTip(
+            self.tr("Run this theme on a hidden X server and save what it draws as preview.png. "
+            "This runs the theme's Conky config and scripts.")
+        )
+        self.render_preview_btn.clicked.connect(self._render_preview_selected)
         uninstall_btn = QPushButton(self.tr("Uninstall"))
         uninstall_btn.setObjectName("danger")
         uninstall_btn.clicked.connect(self._uninstall_selected)
@@ -609,7 +620,61 @@ class ManagerTab(QWidget):
             return
         out_path, _ = QFileDialog.getSaveFileName(self, self.tr("Export theme as"), f"{t.meta.name}.zip", self.tr("Zip archive (*.zip)"))
         if out_path:
-            installer.export_theme_zip(t.path, out_path)
+            if snapshot.is_running(t.path):
+                self._status(self.tr("Waiting for the preview to finish…"))
+            installer.export_theme_zip(t.path, out_path)  # waits for a running preview
+
+    # ---- preview.png -------------------------------------------------------
+    def _render_preview_selected(self):
+        t = self._selected_theme()
+        if not t:
+            return
+        if not snapshot.available():
+            QMessageBox.information(self, self.tr("Render Preview"),
+                                    self.tr("Rendering a preview needs Xvfb and conky."))
+            return
+        if snapshot.is_running(t.path):
+            return
+        confs = [w.get("conf") for w in t.meta.windows if w.get("enabled", True) and w.get("conf")]
+        confs = [c for c in confs if os.path.isfile(os.path.join(t.path, c))]
+        if not confs and os.path.isfile(os.path.join(t.path, "conky.conf")):
+            confs = ["conky.conf"]
+        if not confs:
+            QMessageBox.information(self, self.tr("Render Preview"),
+                                    self.tr("No Conky config found in this theme."))
+            return
+        sandbox = snapshot.sandbox_available()
+        if sandbox:
+            text = self.tr("This runs the theme's Conky config and scripts to draw preview.png. "
+                           "They run in a bubblewrap sandbox: no network, an empty home folder "
+                           "and a read-only system.")
+        else:
+            text = self.tr("bubblewrap (bwrap) is not installed, so the theme would run with "
+                           "your own rights: its scripts could read your files and use the "
+                           "network. Only continue for a theme you trust.")
+        if t.has_preview:
+            text += "\n\n" + self.tr("The theme's current preview picture will be replaced.")
+        if QMessageBox.question(self, self.tr("Render Preview"), text) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            w, h = (int(v) for v in (t.meta.resolution or "").lower().split("x", 1))
+        except ValueError:
+            w, h = 1920, 1080
+        job = snapshot.start_job(t.path, confs, os.path.join(t.path, "preview.png"),
+                                 screen=(max(w, 320), max(h, 240)), sandbox=sandbox)
+        if job is not None:
+            self.render_preview_btn.setEnabled(False)
+            self._status(self.tr("Rendering the preview…"))
+
+    def _on_preview_done(self, theme_dir: str, ok: bool):
+        self.render_preview_btn.setEnabled(True)
+        self._status(self.tr("Preview saved") if ok else self.tr("No preview could be drawn"), 5000)
+        self.refresh()
+
+    def _status(self, text: str, ms: int = 0) -> None:
+        win = self.window()
+        if hasattr(win, "statusBar"):
+            win.statusBar().showMessage(text, ms)
 
     # ---- start at login ----------------------------------------------------
     def _load_autostart_for_theme(self, t) -> None:

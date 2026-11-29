@@ -459,6 +459,9 @@ def build_project(
     # ---- README
     _write_readme(output_dir, project, warnings)
 
+    if render_preview and not for_preview:
+        _write_preview(output_dir, conf_paths, enabled_windows, monitors)
+
     return BuildResult(
         output_dir=output_dir, warnings=warnings,
         conky_conf_path=conky_conf_path, render_lua_path=render_lua_path, start_sh_path=start_sh_path,
@@ -481,6 +484,34 @@ def _resolve_path(p: str, search_dirs: list) -> str:
         if os.path.isfile(cand):
             return cand
     return p if os.path.isfile(p) else ""
+
+
+def _write_preview(output_dir: str, conf_paths: list, windows: list, monitors: list) -> None:
+    """preview.png for the Manager: the built theme drawn by Conky on a
+    hidden X server, in the background, inside the bwrap sandbox only.
+    Only inside the running app, never over a picture the author put
+    there; no Xvfb/conky/bwrap just skips it. snapshot.wait_for(output_dir)
+    tells when the file is final."""
+    path = os.path.join(output_dir, "preview.png")
+    try:
+        from PyQt6.QtGui import QImageReader
+        from PyQt6.QtWidgets import QApplication
+        from conkystudio.preview import snapshot
+        if not isinstance(QApplication.instance(), QApplication):
+            return
+        if os.path.exists(path) and QImageReader(path).text("Software") != snapshot.SOFTWARE_TAG:
+            return
+        mon = next((m for m in monitors if m.primary and m.width), None) or next(
+            (m for m in monitors if m.width), None)
+        width = max([mon.width if mon else 1920] + [w.width + 2 * w.gap_x for w in windows])
+        height = max([mon.height if mon else 1080] + [w.height + 2 * w.gap_y for w in windows])
+        snapshot.start_job(
+            output_dir, [os.path.basename(c) for c in conf_paths], path,
+            screen=(width, height), update_interval=1.0 / max(1, min(w.fps for w in windows)),
+            sandbox=True,
+        )
+    except Exception:
+        pass
 
 
 def _write_readme(output_dir: str, project: Project, warnings: list) -> None:

@@ -32,6 +32,8 @@ from conkystudio import settings as app_settings
 from conkystudio.ui.deps_dialog import DependenciesDialog, DepsCheckWorker
 
 DEFAULT_INSTALL_ROOT = os.path.expanduser("~/.config/conky")
+# Opt-in: draw preview.png after each build (runs the theme, sandboxed).
+PREVIEW_SETTING = "build/render_preview"
 SUPPORT_DISCORD_URL = "https://discord.gg/kJZCZWg5nw"
 SUPPORT_YOUTUBE_URL = "https://www.youtube.com/@BobbyComet"
 NODE_VAULT_STORE_URL = "https://bobbycomet.github.io/Conky-Studio-Community-Plugins/#/"
