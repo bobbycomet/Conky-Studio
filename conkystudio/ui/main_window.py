@@ -1335,6 +1335,10 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
+        self.open_project_path(path)
+
+    def open_project_path(self, path: str):
+        """Open a .cstudio package or legacy .json project, as File > Open does."""
         try:
             project = Project.load(path)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
