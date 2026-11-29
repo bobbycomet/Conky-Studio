@@ -111,6 +111,17 @@ def build_conky_conf(
     lines.append("    lua_load = (function()")
     lines.append("        local src = debug.getinfo(1, 'S').source:gsub('^@', '')")
     lines.append("        local dir = (src:match('(.*/)') or './'):gsub('/$', '')")
+    # Conky splits lua_load on spaces and treats quotes in it as shell
+    # quoting, so a folder like "Skyrim Ring HUD" or "O'Brien's HUD" is
+    # reached through a symlink in the user's runtime dir instead.
+    lines.append("        if dir:find('[^%w%./_%-+,:@~=\\128-\\255]') then")
+    lines.append("            local base = (os.getenv('XDG_RUNTIME_DIR') or ((os.getenv('HOME') or '/tmp') .. '/.cache')) .. '/conky-studio-links'")
+    lines.append("            local h = 0")
+    lines.append("            for i = 1, #dir do h = (h * 31 + dir:byte(i)) % 16777216 end")
+    lines.append("            local link = base .. '/' .. dir:gsub('.*/', ''):gsub('[^%w%._-]', '_') .. string.format('-%06x', h)")
+    lines.append("            local function q(s) return \"'\" .. s:gsub(\"'\", \"'\\\\''\") .. \"'\" end")
+    lines.append("            if os.execute('mkdir -p ' .. q(base) .. ' && ln -sfn ' .. q(dir) .. ' ' .. q(link)) then dir = link end")
+    lines.append("        end")
     lines.append(f"        return dir .. '/{lua_basename}'")
     lines.append("    end)(),")
     lines.append("    lua_draw_hook_post = 'main_draw',")
