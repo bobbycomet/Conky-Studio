@@ -78,6 +78,18 @@ REQUIREMENTS: tuple = (
 )
 REQ_BY_KEY = {r.key: r for r in REQUIREMENTS}
 
+# Script family -> requirement keys its generated script calls (see
+# codegen/shell_gen.py). The builder lists these in theme.json "requires".
+# "album_art" is the Album Art node's script, not a source family.
+FAMILY_REQUIREMENTS = {
+    "cpu_sensors": ("lm-sensors",),
+    "disk_sensors": ("smartmontools",),
+    "public_ip": ("curl",),
+    "weather": ("curl",),
+    "nowplaying": ("playerctl",),
+    "album_art": ("playerctl", "curl"),
+}
+
 # How each family installs packages: terminal line template + the helper's command.
 _INSTALL_LINE = {
     "debian": "sudo apt update && sudo apt install -y {pkgs}",
