@@ -18,7 +18,7 @@ from conkystudio.model.project import Project
 from conkystudio.model.theme_meta import ThemeMeta
 from conkystudio.nodes import registry
 from conkystudio.codegen import lua_gen, conky_conf_gen, shell_gen, start_sh_gen
-from conkystudio.hardware import discovery
+from conkystudio.hardware import deps, discovery
 from conkystudio.plugins import loader as plugin_loader
 
 _FAMILY_GENERATORS = {
@@ -60,6 +60,16 @@ def _families_needed(project: Project) -> dict:
         entry = out.setdefault(spec.script_family, {"daemon": False, "execi": False})
         entry[mode] = True
     return out
+
+
+def _requires(project: Project) -> list:
+    """theme.json "requires": lua-cairo plus the hardware/deps.py keys of
+    the tools the generated scripts actually call."""
+    families = list(_families_needed(project))
+    if any(n.type == "visual.album_art" for n in project.nodes):
+        families.append("album_art")
+    keys = {k for f in families for k in deps.FAMILY_REQUIREMENTS.get(f, ())}
+    return ["lua-cairo"] + sorted(keys)
 
 
 def build_project(
@@ -407,10 +417,7 @@ def build_project(
     meta = ThemeMeta(
         name=project.name, author=project.author, description=project.description,
         resolution=f"{pw.width}x{pw.height}",
-        requires=["lua-cairo"] + (
-            ["curl"] if _families_needed(project).get("weather") or _families_needed(project).get("public_ip")
-            else []
-        ),
+        requires=_requires(project),
         created_with="conky-studio",
         windows=[
             {
