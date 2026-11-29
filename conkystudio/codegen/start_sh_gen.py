@@ -102,10 +102,10 @@ def build_start_sh(
         # Sanitize: only allow basename-ish tokens
         safe = conf.replace('"', "").replace("$", "").replace("`", "").strip() or "conky.conf"
         if i < len(names) - 1:
-            launch_lines.append(f'conky -c "${{DIR}}/{safe}" &')
+            launch_lines.append(f'conky -c "${{DIR}}/{safe}" "$@" &')
         else:
             # Last one stays in foreground via exec so the process group lives
-            launch_lines.append(f'exec conky -c "${{DIR}}/{safe}"')
+            launch_lines.append(f'exec conky -c "${{DIR}}/{safe}" "$@"')
     conky_launch = "\n".join(launch_lines)
 
     return f'''#!/usr/bin/env bash
@@ -121,6 +121,7 @@ def build_start_sh(
 #
 # Usage:
 #   ~/.config/conky/{project.name}/start.sh
+#   ~/.config/conky/{project.name}/start.sh -m 1   # extra options go to conky
 #
 
 if [[ -z "$CONKY_STUDIO_REEXEC" ]]; then

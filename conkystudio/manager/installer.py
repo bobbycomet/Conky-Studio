@@ -217,6 +217,7 @@ def _build_minimal_start_sh(theme_name: str, conf_basename: str) -> str:
 #
 # Usage:
 #   ~/.config/conky/{theme_name}/start.sh
+#   ~/.config/conky/{theme_name}/start.sh -m 1   # extra options go to conky
 #
 
 if [[ -z "$CONKY_STUDIO_REEXEC" ]]; then
@@ -253,7 +254,7 @@ if [[ -d "${{DIR}}/scripts" ]]; then
     done
 fi
 
-exec conky -c "${{DIR}}/{conf_basename}"
+exec conky -c "${{DIR}}/{conf_basename}" "$@"
 '''
 
 
