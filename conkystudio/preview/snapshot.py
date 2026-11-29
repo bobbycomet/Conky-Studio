@@ -16,8 +16,9 @@ opt-in (the app only renders one when the user asked for it) and, where
 bubblewrap (bwrap) is installed, Conky runs in a sandbox:
 
   * no network, and new user/PID/IPC/UTS namespaces (host name "my-pc")
-  * the system (/usr, /etc, /opt, /sys) is read-only; /home, /root,
-    /run, /media, /mnt and the real /tmp are not there at all
+  * the system (/usr, /etc, /opt, /sys, /var/cache/fontconfig) is
+    read-only; /home, /root, /run, /media, /mnt and the real /tmp are
+    not there at all
   * HOME is an empty folder; only the user's font folders are mounted
     into it, read-only
   * /etc/passwd, /etc/group and /etc/hostname are sample files
@@ -139,6 +140,10 @@ def _sandbox_argv(tmp: str, home: str, socket_path: str, conky: str) -> list[str
         src = os.path.join(real_home, rel)
         if os.path.isdir(src):
             args += ["--ro-bind", src, os.path.join(home, rel)]
+    # The system font cache (font paths only): without it fontconfig
+    # rescans every font in the empty HOME, which takes seconds.
+    if os.path.isdir("/var/cache/fontconfig"):
+        args += ["--ro-bind", "/var/cache/fontconfig", "/var/cache/fontconfig"]
     if not any(conky.startswith(d + "/") for d in _RO_DIRS + _MERGED):
         args += ["--ro-bind", conky, conky]  # e.g. a conky in ~/.local/bin
     return args
@@ -594,15 +599,26 @@ def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
                 time.sleep(0.05)
             if not windows:
                 return False
-            time.sleep(max(0.0, min(settle_time(update_interval), deadline - time.monotonic())))
 
-            shots = []
-            for wid in conn.mapped_windows():
-                shot = conn.grab(wid)
-                if shot and _has_content(shot[5]):
-                    shots.append(shot)
+            def grab_all() -> list:
+                out = []
+                for wid in conn.mapped_windows():
+                    shot = conn.grab(wid)
+                    if shot and _has_content(shot[5]):
+                        out.append(shot)
+                return out
+
+            # Conky maps a tiny empty window first and sizes and draws it
+            # once its fonts are loaded, which can take seconds on a cold
+            # disk cache. Wait for real pixels, then let the gauges settle.
+            shots = grab_all()
+            while len(shots) < len(conf_names) and time.monotonic() < deadline:
+                time.sleep(0.1)
+                shots = grab_all()
             if not shots:
                 return False
+            time.sleep(max(0.0, min(settle_time(update_interval), deadline - time.monotonic())))
+            shots = grab_all() or shots
             return _compose(shots, out_path)
         except (OSError, ValueError, struct.error, shutil.Error):
             return False

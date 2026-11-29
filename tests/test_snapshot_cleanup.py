@@ -168,6 +168,68 @@ def test_copy_drops_symlinks_leaving_the_theme():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def test_waits_for_the_first_drawn_frame():
+    """Conky maps a tiny empty window first and draws only once its fonts
+    are loaded (seconds on a cold cache). A grab of that empty window must
+    not end the run: keep grabbing until real pixels show up."""
+    try:
+        import PyQt6.QtGui  # noqa: F401 -- _compose needs QImage
+    except ImportError:
+        print("SKIPPED (needs PyQt6)")
+        return
+    work = tempfile.mkdtemp(prefix="cs-frame-test-")
+    bin_dir = os.path.join(work, "bin")
+    os.makedirs(bin_dir)
+    for name in ("conky", "Xvfb"):  # conky just sleeps; Xvfb is never run
+        with open(os.path.join(bin_dir, name), "w") as fh:
+            fh.write("#!/bin/sh\nexec sleep 30\n")
+        os.chmod(os.path.join(bin_dir, name), 0o755)
+    theme = os.path.join(work, "theme")
+    os.makedirs(theme)
+    with open(os.path.join(theme, "conky.conf"), "w") as fh:
+        fh.write("conky.config = {}\n")
+    out = os.path.join(work, "preview.png")
+    drawn_at = time.monotonic() + 2.5  # later than settle_time()
+
+    class FakeX:
+        def __init__(self, *_a):
+            pass
+
+        def own_compositor_selection(self):
+            pass
+
+        def close(self):
+            pass
+
+        def mapped_windows(self):
+            return [1]
+
+        def grab(self, _wid):
+            if time.monotonic() < drawn_at:  # the empty 5x5 first map
+                return 0, 0, 5, 5, 32, b"\0\0\0\0" * 25
+            px = b"\xff\xff\xff\xff" * 50 + b"\0\0\0\0" * 50
+            return 0, 0, 10, 10, 32, px
+
+    def fake_xvfb(_tmp, *_a):
+        proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        snapshot._live_groups.add(proc.pid)
+        return proc, "99", os.path.join(_tmp, "Xauthority")
+
+    saved = (os.environ["PATH"], snapshot._XConn, snapshot._start_xvfb, snapshot.WAIT_LIMIT)
+    os.environ["PATH"] = bin_dir + os.pathsep + os.environ["PATH"]
+    snapshot._XConn, snapshot._start_xvfb, snapshot.WAIT_LIMIT = FakeX, fake_xvfb, 6.0
+    try:
+        ok = snapshot.take_snapshot(theme, ["conky.conf"], out, sandbox=False,
+                                    update_interval=0.1)
+        assert ok, "gave up on the empty first frame instead of waiting for the drawn one"
+        assert os.path.isfile(out)
+        assert not snapshot._live_groups, f"groups still tracked: {snapshot._live_groups}"
+    finally:
+        (os.environ["PATH"], snapshot._XConn, snapshot._start_xvfb,
+         snapshot.WAIT_LIMIT) = saved
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def test_wait_for_returns_after_the_job():
     if not snapshot.available():
         print("SKIPPED (needs Xvfb and conky)")
