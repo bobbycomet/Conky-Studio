@@ -18,6 +18,7 @@ from conkystudio.model.project import Project
 from conkystudio.ui.manager_tab import ManagerTab
 from conkystudio.ui.studio.studio_tab import StudioTab
 from conkystudio.ui.store_tab import StoreTab
+from conkystudio.store import OcsLocalServer, handle_ocs_url
 from conkystudio.codegen import builder
 from conkystudio.hardware import discovery
 from conkystudio.fonts import manager as font_manager
@@ -920,6 +921,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.store_tab, self.tr("Store"))
 
         self.studio_tab.project_changed.connect(self._on_project_edited)
+        # ocs:// links clicked in the browser while Studio is already open.
+        self._ocs_server = OcsLocalServer(self.install_ocs_url)
+        self._ocs_server.start()
 
         # Tours are reusable — Help menu can start them any time
         self._studio_tour = StudioTour(self, self.studio_tab, parent=self)
@@ -1352,6 +1356,15 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.studio_tab)
         kind = self.tr("package") if path.lower().endswith((".cstudio", ".zip")) else self.tr("legacy JSON")
         self.statusBar().showMessage(self.tr("Opened {0} ({1})").format(os.path.basename(path), kind))
+
+    def install_ocs_url(self, url: str):
+        """Install a theme from an ocs:// link (OpenDesktop / Pling "Install" button)."""
+        self.raise_()
+        self.activateWindow()
+        result = handle_ocs_url(url, parent=self)
+        if result.success:
+            self.manager_tab.refresh()
+            self.tabs.setCurrentWidget(self.manager_tab)
 
     def _import_cstudio_project(self):
         """Import a shared .cstudio / .zip package: unpack, save a local
