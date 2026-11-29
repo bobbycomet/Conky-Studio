@@ -79,6 +79,7 @@ def build_project(
     source_search_dirs: list | None = None,
     *,
     for_preview: bool = False,
+    render_preview: bool = False,
     include_project: bool = False,
 ) -> BuildResult:
     """source_search_dirs: extra directories to look in when a PATH
@@ -90,6 +91,9 @@ def build_project(
     never emit xinerama_head. Desktop/dock types and mismatched xinerama
     indices are a common source of X BadWindow (error_code 3) / exit 6 when
     Conky is launched as a short-lived preview process next to the Studio.
+
+    render_preview=True: also draw preview.png in the background (see
+    _write_preview). Off by default because it runs the theme.
 
     include_project=True also saves the project itself as project.cstudio
     in the theme folder and points theme.json at it, so the theme can be
