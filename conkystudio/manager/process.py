@@ -7,10 +7,10 @@ the shell level; ThemeProcessManager mostly exists to give the Manager
 tab a handle for Start/Stop and a running indicator.
 
 Monitor pinning: theme.json may carry "monitor": "DP-1" (or primary/auto).
-When a concrete output is set, we write pinned conf copies under
-.runtime-cache/ with xinerama_head injected and launch a thin pin start
-script so third-party and Studio themes can be placed on a chosen head
-without rebuilding.
+When a concrete output is set, a start.sh that hands its arguments on to
+conky is run as `start.sh -m <head>`. Older and third-party start.sh files
+don't, so for those we write pinned conf copies under .runtime-cache/ with
+xinerama_head injected and launch a thin pin start script instead.
 """
 from __future__ import annotations
 
@@ -229,6 +229,16 @@ chmod +x "${{DIR}}"/scripts/*.sh 2>/dev/null
     return pin_start
 
 
+def _start_sh_passes_args(start_sh: str) -> bool:
+    """True if start.sh hands its arguments on to conky (`conky -c ... "$@"`)."""
+    try:
+        with open(start_sh, "r", encoding="utf-8", errors="replace") as fh:
+            body = fh.read()
+    except OSError:
+        return False
+    return re.search(r'^\s*(exec\s+)?conky\s+-c\s.*"\$@"', body, re.M) is not None
+
+
 def _clean_env() -> QProcessEnvironment:
     env = QProcessEnvironment.systemEnvironment()
     env.remove("LD_LIBRARY_PATH")
@@ -298,10 +308,14 @@ class ThemeProcessManager(QObject):
 
         mon = (monitor if monitor is not None else _load_theme_monitor(theme_path)).strip() or "auto"
         launch_path = start_sh
+        launch_args: list[str] = []
         if mon not in ("", "auto", "primary"):
             head, note = _resolve_xinerama_head(mon)
             self.log_line.emit(theme_path, f"[monitor] {note}")
-            if head is not None:
+            if head is not None and _start_sh_passes_args(start_sh):
+                launch_args = ["-m", str(head)]
+                self.log_line.emit(theme_path, f"[monitor] launching start.sh -m {head}")
+            elif head is not None:
                 pin_start = _write_pinned_launch(theme_path, head)
                 if pin_start:
                     launch_path = pin_start
@@ -318,7 +332,7 @@ class ThemeProcessManager(QObject):
 
         proc = QProcess()
         proc.setProgram(launch_path)
-        proc.setArguments([])
+        proc.setArguments(launch_args)
         proc.setWorkingDirectory(theme_path)
         proc.setProcessEnvironment(_clean_env())
 

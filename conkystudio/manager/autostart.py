@@ -126,7 +126,7 @@ def configured_delay(theme_path: str) -> int:
 # ---------------------------------------------------------------------------
 # launch target (honours a theme's monitor pin, like Start in the Manager does)
 # ---------------------------------------------------------------------------
-def _launch_target(theme_path: str, notes: list) -> str:
+def _launch_target(theme_path: str, notes: list) -> list[str]:
     start_sh = os.path.join(theme_path, "start.sh")
     meta = os.path.join(theme_path, THEME_META_FILENAME)
     monitor = "auto"
@@ -136,12 +136,16 @@ def _launch_target(theme_path: str, notes: list) -> str:
     except (OSError, ValueError):
         pass
     if monitor in ("", "auto", "primary"):
-        return start_sh
+        return [start_sh]
     try:
         from conkystudio.manager import process
         head, note = process._resolve_xinerama_head(monitor)
         if head is not None:
-            pinned = process._write_pinned_launch(theme_path, head)
+            if process._start_sh_passes_args(start_sh):
+                pinned = [start_sh, "-m", str(head)]
+            else:
+                pinned = process._write_pinned_launch(theme_path, head)
+                pinned = [pinned] if pinned else None
             if pinned:
                 notes.append(f"Monitor pin '{monitor}' was applied as it is today ({note}). "
                              "If your monitors are re-ordered later, switch autostart off and on again.")
@@ -150,7 +154,7 @@ def _launch_target(theme_path: str, notes: list) -> str:
                      "start with its default placement.")
     except Exception as exc:                                  # never block autostart on this
         notes.append(f"Monitor pin could not be applied ({exc}); using default placement.")
-    return start_sh
+    return [start_sh]
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +192,7 @@ def enable(theme_path: str, name: str = "", delay: int = DEFAULT_DELAY) -> Autos
         "# Remove it by unticking \"Start at login\" in the Conky Studio Manager, or just delete\n"
         f"# this file and {ep}\n"
         f"sleep {delay}\n"
-        f"exec {shlex.quote(target)}\n"
+        f"exec {shlex.join(target)}\n"
     )
     entry = (
         "[Desktop Entry]\n"
