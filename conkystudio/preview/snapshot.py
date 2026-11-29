@@ -521,6 +521,10 @@ def _compose(shots: list, out_path: str) -> bool:
     out.setText("Software", SOFTWARE_TAG)
     tmp_path = out_path + ".tmp.png"
     if not out.save(tmp_path, "PNG"):
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
         return False
     os.replace(tmp_path, out_path)
     return True
