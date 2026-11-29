@@ -11,6 +11,10 @@ Xvfb is optional. Without it (or without conky) take_snapshot() just
 returns False. The X11 client part is a few requests over the server's
 Unix socket, so no extra Python or system library is needed.
 
+The picture may end up in a shared theme, so it never shows the user's
+own details: Conky runs on a copy of the theme where the host name, user
+name, Wi-Fi name, public IP and weather are fixed sample values.
+
 Conky picks a 32-bit ARGB window only when a compositor is running; we
 own the _NET_WM_CM_S0 selection ourselves, so Conky draws with real
 alpha and the grab is blended here (premultiplied OVER). Conky < 1.25 or
@@ -51,13 +55,74 @@ def settle_time(update_interval: float) -> float:
     return min(max(2 * update_interval, 1.5), 3.0)
 
 
-def overlay_conf(conf_path: str) -> str:
-    """The author's conf, kept in the foreground on X11 only."""
-    lua_path = conf_path.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
+SAMPLE_LUA = """-- Conky Studio thumbnail: sample values instead of the user's own
+local real_parse = conky_parse
+local SAMPLE = {
+    nodename = 'my-pc', nodename_short = 'my-pc', user_names = 'user',
+    wireless_essid = 'HomeWiFi', addr = '192.168.1.20', addrs = '192.168.1.20',
+}
+function conky_parse(s)
+    s = tostring(s):gsub('%${%s*([%w_]+)[^}]*}', function(v) return SAMPLE[v] end)
+    return real_parse(s)
+end
+"""
+
+SAMPLE_ENV = {"USER": "user", "LOGNAME": "user", "HOSTNAME": "my-pc"}
+
+SAMPLE_SCRIPTS = {
+    "public_ip": {"ip": "203.0.113.7"},
+    "weather": {
+        "status": "ok", "city": "Berlin", "condition": "Partly cloudy", "category": "cloud",
+        "temp_f": "59", "feels": "+57°F", "humidity": "72%", "wind": "↗11km/h", "precip": "0.0mm",
+    },
+}
+
+
+def _sample_script(family: str, values: dict) -> str:
+    """Stand-in for a generated family script: same cache file and --key
+    output, fixed values, no network."""
+    kv = "".join(f"{k}={v}\n" for k, v in values.items())
+    cases = "".join(f"    {k}) echo '{v}' ;;\n" for k, v in values.items())
+    return (
+        "#!/usr/bin/env bash\n"
+        'CACHE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.runtime-cache"\n'
+        'mkdir -p "$CACHE_DIR"\n'
+        f"printf '%s' '{kv}' > \"$CACHE_DIR/{family}.cache\"\n"
+        'case "$2" in\n' + cases + "esac\n"
+    )
+
+
+def _sample_copy(theme_dir: str, dest: str) -> None:
+    """Copy the theme (without its runtime cache) and swap in sample data."""
+    shutil.copytree(theme_dir, dest, symlinks=True,
+                    ignore=shutil.ignore_patterns(".runtime-cache", "preview.png", "*.tmp.png"))
+    cache = os.path.join(dest, ".runtime-cache")
+    os.makedirs(cache, exist_ok=True)
+    for family, values in SAMPLE_SCRIPTS.items():
+        script = os.path.join(dest, "scripts", f"{family}.sh")
+        if os.path.exists(script):
+            os.remove(script)
+            with open(script, "w", encoding="utf-8") as fh:
+                fh.write(_sample_script(family, values))
+            os.chmod(script, 0o755)
+            # daemon mode reads the cache without running the script
+            with open(os.path.join(cache, f"{family}.cache"), "w", encoding="utf-8") as fh:
+                fh.write("".join(f"{k}={v}\n" for k, v in values.items()))
+
+
+def _lua_str(text: str) -> str:
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
+
+
+def overlay_conf(conf_path: str, sample_lua: str = "") -> str:
+    """The theme's conf, kept in the foreground on X11 only."""
+    extra = ""
+    if sample_lua:
+        extra = f"c.lua_load = {_lua_str(sample_lua + ' ')} .. (c.lua_load or '')\n"
     return (
         "-- Conky Studio: thumbnail copy on a hidden X server\n"
-        f"dofile('{lua_path}')\n"
-        "local c = conky.config\n"
+        f"dofile({_lua_str(conf_path)})\n"
+        "local c = conky.config\n" + extra +
         "c.background = false\n"
         "c.xinerama_head = nil\n"
         "c.own_window_type = 'normal'\n"
@@ -322,15 +387,20 @@ def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
             for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "LD_LIBRARY_PATH", "LD_PRELOAD"):
                 env.pop(key, None)
             env.update(DISPLAY=f":{num}", XAUTHORITY=auth, XDG_SESSION_TYPE="x11",
-                       XDG_RUNTIME_DIR=tmp)
+                       XDG_RUNTIME_DIR=tmp, **SAMPLE_ENV)
+            copy_dir = os.path.join(tmp, "theme")
+            _sample_copy(theme_dir, copy_dir)
+            sample_lua = os.path.join(tmp, "sample.lua")
+            with open(sample_lua, "w", encoding="utf-8") as fh:
+                fh.write(SAMPLE_LUA)
             start = time.monotonic()
             for i, name in enumerate(conf_names):
                 overlay = os.path.join(tmp, f"overlay_{i}.conf")
                 with open(overlay, "w", encoding="utf-8") as fh:
-                    fh.write(overlay_conf(os.path.join(theme_dir, name)))
+                    fh.write(overlay_conf(os.path.join(copy_dir, name), sample_lua))
                 with open(os.path.join(tmp, f"conky_{i}.log"), "wb") as log:
                     proc = subprocess.Popen(
-                        ["conky", "-c", overlay], cwd=theme_dir, env=env,
+                        ["conky", "-c", overlay], cwd=copy_dir, env=env,
                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                         start_new_session=True,
                     )
@@ -357,7 +427,7 @@ def take_snapshot(theme_dir: str, conf_names: list[str], out_path: str, *,
             if not shots:
                 return False
             return _compose(shots, out_path)
-        except (OSError, ValueError, struct.error):
+        except (OSError, ValueError, struct.error, shutil.Error):
             return False
         finally:
             for proc in conkys:
