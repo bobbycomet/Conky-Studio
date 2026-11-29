@@ -69,6 +69,8 @@ class _DropArea(QFrame):
 class ManagerTab(QWidget):
     # Path of the theme's bundled .cstudio project, or "" when it has none.
     edit_requested = pyqtSignal(str)
+    # (theme folder, ok) from the preview worker thread; queued to the GUI.
+    preview_done = pyqtSignal(str, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
