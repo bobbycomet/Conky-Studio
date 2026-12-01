@@ -36,30 +36,16 @@ Build desktop HUDs visually with a node-based workflow, then export standard Con
 </div>
 
 
-### **1.1.x — Architectural Release**
+### **What's new in 1.1.x**
 
-**1.1.x isn't Conky Studio becoming a different application. It's Conky Studio becoming the application it was designed to be.**
+The latest release is [v1.1.3.1](https://github.com/bobbycomet/Conky-Studio/releases/tag/v1.1.3.1). Recent releases round out the workflow around Studio's node editor:
 
-This release completes the original Studio architecture rather than replacing it. The node graph is still the foundation; 1.1.x builds the surrounding UX needed to make that architecture practical from creation through preview, packaging, export, installation, reuse, and better Conky version compatibility.
+- **Edit and share projects:** Bundle an editable `.cstudio` project with a theme, reopen it from the Manager, and open project files directly from your desktop.
+- **Theme previews:** Render `preview.png` from the Manager or during a build. Automatic rendering is opt-in; existing previews are preserved.
+- **Broader compatibility:** Improved theme metadata and dependency detection, safer launch/stop behavior, monitor selection, and integrations with external theme managers and OpenDesktop install links.
+- **More accessible:** Russian interface translation and AppStream metadata for software catalogs.
 
-The result is a more complete authoring environment without abandoning the design that has powered Studio from the beginning.
-
-**1.1.x highlights**
-- Multi-window / multi-monitor projects with shared data and per-window scenes
-- Portable `.cstudio` source packages with bundled project assets
-- Position Stage built directly on Studio's existing X/Y property system
-- Scale % for uniform visual scaling
-- Expanded Cairo visuals and effects
-- Theme Vault + Node Vault
-- Simple / Full / Showcase Theme Wizard
-- 1.0.x-compatible project migration
-- Guided learning tours
-- Plugin Creation: promote Custom Nodes into validated, portable plugins
-- A complete theme lifecycle from authoring → preview → build → install → manage
-- Use Studio as the editor, use any manager, even if it is not Studio's
-- Support for Conky 1.19-1.25
-
-Version 1.1.1.1 is now out, with many fixes for compatibility, position stage, geometry nodes, and more.
+The 1.1 series also introduced multi-window projects, Position Stage, Scale %, Theme and Node Vaults, the Theme Wizard, guided tours, and support for Conky 1.19–1.25. See the [release notes](https://github.com/bobbycomet/Conky-Studio/releases) for version-by-version details.
 
 ---
 
@@ -143,7 +129,7 @@ From there you can build complete HUDs with:
 
 Check [![Requirements](https://img.shields.io/badge/Requirements-1f6feb?style=for-the-badge&logo=github&logoColor=white)](https://github.com/bobbycomet/Conky-Studio/wiki/Requirements) and [![Compatibility](https://img.shields.io/badge/Compatibility-1f6feb?style=for-the-badge&logo=github&logoColor=white)](https://github.com/bobbycomet/Conky-Studio/wiki/Compatibility) to get started.
 
-### Core Features (1.1.0)
+### Core Features
 
 - **Visual node editor** — Sources → Logic → Visuals  
 - **Position Stage** — drag visual proxies on a true window-sized plane  
@@ -151,13 +137,15 @@ Check [![Requirements](https://img.shields.io/badge/Requirements-1f6feb?style=fo
 - **Live Preview** — real Conky process  
 - **Multi-window / multi-monitor** — each window is an independent Conky process with optional scene filters  
 - **`.cstudio` projects** — portable packages containing the graph, assets, and fonts  
+- **Editable theme projects** — optionally bundle the source project with a theme and reopen it from the Manager
+- **Theme previews** — render `preview.png` from the Manager or during a build
 - **Theme Wizard** — Simple / Full / Showcase complexity tiers  
 - **Theme Manager** — Start/Stop, install, duplicate, export, monitor pinning  
 - **Theme Vault** — community theme catalog  
 - **Node Vault** — community plugin catalog  
 - **Plugin Creation tool** — turn Custom Lua / Custom Script into distributable plugins  
 - **Legacy importer** — convert existing themes into editable graphs  
-- **Guided tours** — Learn Studio, Theme Wizard, and Full Tour  
+- **Guided tours and localization** — Learn Studio, Theme Wizard, Full Tour, and Russian translation
 - **Clean exports** — standard Conky theme folders that run without Studio  
 
 Combine with the [![Griffin Updater](https://img.shields.io/badge/Griffin_Updater-2ea44f?style=for-the-badge&logo=github&logoColor=white)](https://github.com/bobbycomet/GriffinUpdater) for auto-updates.
@@ -188,8 +176,8 @@ Before running the AppImage, make it executable:
 
 #### Option 1: Terminal (Recommended)
 ```bash
-chmod +x Conky-Studio-1.1.3.1-x84_64.AppImage
-./Conky-Studio-1.1.3.1-x84_64.AppImage
+chmod +x Conky-Studio-x86_64.AppImage
+./Conky-Studio-x86_64.AppImage
 ```
 
 #### Option 2: GUI
