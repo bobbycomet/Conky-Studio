@@ -188,8 +188,8 @@ Before running the AppImage, make it executable:
 
 #### Option 1: Terminal (Recommended)
 ```bash
-chmod +x Conky-Studio-1.1.1.1-x84_64.AppImage
-./Conky-Studio-1.1.1.1-x84_64.AppImage
+chmod +x Conky-Studio-1.1.3.1-x84_64.AppImage
+./Conky-Studio-1.1.3.1-x84_64.AppImage
 ```
 
 #### Option 2: GUI
