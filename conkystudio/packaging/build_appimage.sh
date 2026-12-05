@@ -203,6 +203,27 @@ case "${1:-}" in
     --version|--deps-report) exec "${HERE}/usr/bin/conky-studio/conky-studio" "$@" ;;
 esac
 
+# --- Host CA certificates -------------------------------------------------
+# The bundled Python may have been built with CA paths that don't exist on the
+# host. Prefer the common Debian-style bundle, then distro-specific bundles.
+# Respect explicit user overrides and retain the hashed certificate directory.
+if [[ -z "${SSL_CERT_FILE:-}" ]]; then
+    for ca_bundle in \
+        /etc/ssl/certs/ca-certificates.crt \
+        /etc/pki/tls/certs/ca-bundle.crt \
+        /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+        /etc/ssl/ca-bundle.pem \
+        /etc/ssl/cert.pem; do
+        if [[ -r "$ca_bundle" ]]; then
+            export SSL_CERT_FILE="$ca_bundle"
+            break
+        fi
+    done
+fi
+if [[ -z "${SSL_CERT_DIR:-}" && -d /etc/ssl/certs ]]; then
+    export SSL_CERT_DIR=/etc/ssl/certs
+fi
+
 # --- Locale: Qt and Python want UTF-8. Only repair an unset / non-UTF-8 locale;
 # a working user locale is never touched. (C.UTF-8 is built into glibc >= 2.35.)
 case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
@@ -255,7 +276,7 @@ case "$QT_QPA_PLATFORM" in
                 fi ;;
         esac ;;
 esac
-[[ -n "${CONKY_STUDIO_DEBUG:-}" ]] && echo "Conky Studio: QT_QPA_PLATFORM=$QT_QPA_PLATFORM DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}" >&2
+[[ -n "${CONKY_STUDIO_DEBUG:-}" ]] && echo "Conky Studio: QT_QPA_PLATFORM=$QT_QPA_PLATFORM DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} SSL_CERT_FILE=${SSL_CERT_FILE:-<default>} SSL_CERT_DIR=${SSL_CERT_DIR:-<default>}" >&2
 # Test hook: print the decision and stop (used by the compatibility test suite).
 if [[ -n "${CONKY_STUDIO_DRYRUN:-}" ]]; then echo "QT_QPA_PLATFORM=$QT_QPA_PLATFORM"; exit 0; fi
 # Make sure Qt can find the platform plugins PyInstaller bundled, regardless
