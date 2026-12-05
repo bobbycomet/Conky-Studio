@@ -86,5 +86,34 @@ for name, env, (erc, eplat), intended in cases:
     if not ok or (changed and not intended): bad += 1
     print(f"{'PASS' if ok else 'FAIL'}  {name:36s} rc={rc} platform={plat}{note}{flag}")
     if err and rc != 0: print("        ", err.splitlines()[0][:110])
-print(f"\n{len(cases)+3-bad}/{len(cases)+3} as expected")
+# CA selection follows the preferred cross-distro order and preserves explicit
+# OpenSSL environment overrides. Run the diagnostic path before Qt starts.
+ca_bundles = (
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+)
+def debug_fields(env):
+    rc, _, err = run({**R, **X, "CONKY_STUDIO_DEBUG": "1", **env})
+    line = next((line for line in err.splitlines() if line.startswith("Conky Studio:")), "")
+    fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+    return rc, fields
+expected_bundle = next((path for path in ca_bundles if os.path.isfile(path) and os.access(path, os.R_OK)), "<default>")
+expected_dir = "/etc/ssl/certs" if os.path.isdir("/etc/ssl/certs") else "<default>"
+rc, fields = debug_fields({})
+ok = rc == 0 and fields.get("SSL_CERT_FILE") == expected_bundle and fields.get("SSL_CERT_DIR") == expected_dir
+print(f"{'PASS' if ok else 'FAIL'}  host CA bundle priority and directory fallback")
+if not ok:
+    print(f"        expected file={expected_bundle} dir={expected_dir}; got {fields}")
+    bad += 1
+override = "/custom/ca-bundle.pem"
+rc, fields = debug_fields({"SSL_CERT_FILE": override, "SSL_CERT_DIR": "/custom/certs"})
+ok = rc == 0 and fields.get("SSL_CERT_FILE") == override and fields.get("SSL_CERT_DIR") == "/custom/certs"
+print(f"{'PASS' if ok else 'FAIL'}  explicit CA environment overrides are preserved")
+if not ok:
+    print(f"        got {fields}")
+    bad += 1
+print(f"{len(cases)+5-bad}/{len(cases)+5} as expected")
 sys.exit(1 if bad else 0)
