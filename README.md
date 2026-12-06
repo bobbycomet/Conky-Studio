@@ -38,7 +38,7 @@ Build desktop HUDs visually with a node-based workflow, then export standard Con
 
 ### **What's new in 1.1.x**
 
-The latest release is [v1.1.3.1](https://github.com/bobbycomet/Conky-Studio/releases/tag/v1.1.3.1). Recent releases round out the workflow around Studio's node editor:
+The latest release is [v1.1.3.2](https://github.com/bobbycomet/Conky-Studio/releases/tag/v1.1.3.2). Recent releases round out the workflow around Studio's node editor:
 
 - **Edit and share projects:** Bundle an editable `.cstudio` project with a theme, reopen it from the Manager, and open project files directly from your desktop.
 - **Theme previews:** Render `preview.png` from the Manager or during a build. Automatic rendering is opt-in; existing previews are preserved.
